@@ -1,4 +1,5 @@
 from typing import Any, Dict, List, Optional, Union
+import sys
 
 import numpy as np
 from tools.config.experiment_output_config import ExperimentOutputConfig
@@ -45,6 +46,20 @@ class WandbLogger(ExperimentLogger):
             output_path = os.path.join(logging_directory, name)
         else:
             logging_directory = os.path.dirname(str(output_path))
+
+        env_mode = os.environ.get("WANDB_MODE")
+        explicit_mode = args.get("mode")
+        mode_forces_online = (
+            (explicit_mode is not None and explicit_mode != "offline")
+            or (env_mode is not None and env_mode != "offline")
+        )
+        if (explicit_mode is None
+                and not mode_forces_online
+                and os.environ.get("WANDB_DISABLED") is None
+                and os.environ.get("WANDB_API_KEY") is None):
+            logger.warning(
+                "WANDB_API_KEY not set and no explicit online mode; falling back to offline mode.")
+            args["mode"] = "offline"
 
         run = wandb.init(
             project=project,

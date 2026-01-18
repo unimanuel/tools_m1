@@ -1,6 +1,7 @@
 from typing import Generator, Optional, Union, Tuple, Literal, Optional
 import numpy as np
 import cv2
+import logging
 from tqdm.auto import tqdm
 from tools.util.path_tools import filer
 from tools.transforms.to_numpy_image import ToNumpyImage
@@ -67,8 +68,25 @@ def write_mp4(frames: np.ndarray,
     if codec == DEFAULT:
         codec = os.environ.get('VIDEO_CODEC', 'avc1')
 
-    fourcc = cv2.VideoWriter_fourcc(*codec)
-    video = cv2.VideoWriter(path, fourcc, fps, (width, height))
+    from tools.video.writer import Writer
+    candidates = Writer._codec_candidates(codec)
+    video = None
+    for candidate in candidates:
+        fourcc = cv2.VideoWriter_fourcc(*candidate)
+        video = cv2.VideoWriter(path, fourcc, fps, (width, height))
+        if video.isOpened():
+            if candidate != candidates[0]:
+                logging.warning(
+                    "Video codec '%s' unavailable, falling back to '%s'.",
+                    candidates[0],
+                    candidate,
+                )
+            break
+        video.release()
+        video = None
+    if video is None:
+        raise RuntimeError(
+            f"Could not open VideoWriter. Tried codecs: {', '.join(candidates)}.")
 
     bar = None
     if progress_bar:

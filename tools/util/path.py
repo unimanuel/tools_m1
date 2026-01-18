@@ -71,7 +71,10 @@ class Path(ABC):
         ...
 
     def __getstate__(self) -> object:
-        return super().__getstate__()
+        return dict(self.__dict__)
+
+    def __setstate__(self, state: object) -> None:
+        self.__dict__.update(state)
 
 
 os.PathLike.register(Path)
