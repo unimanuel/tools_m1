@@ -3,11 +3,14 @@ import cv2
 import numpy as np
 from tools.util.typing import DEFAULT, _DEFAULT, VEC_TYPE
 import os
+import logging
 from tools.transforms.to_numpy_image import ToNumpyImage
 
 
 class Writer():
     """Video writer context manager arround openCV VideoWriter class."""
+
+    _fallback_codecs = ("avc1", "mp4v", "XVID", "MJPG")
 
     @classmethod
     def get_fourcc(self, codec: Optional[Union[_DEFAULT, str]] = DEFAULT) -> int:
@@ -27,6 +30,21 @@ class Writer():
         if codec is None or codec == DEFAULT:
             codec = os.environ.get('VIDEO_CODEC', 'avc1')
         return cv2.VideoWriter_fourcc(*codec)
+
+    @classmethod
+    def _resolve_codec(cls, codec: Optional[Union[_DEFAULT, str]] = DEFAULT) -> str:
+        if codec is None or codec == DEFAULT:
+            return os.environ.get('VIDEO_CODEC', 'avc1')
+        return codec
+
+    @classmethod
+    def _codec_candidates(cls, codec: Optional[Union[_DEFAULT, str]] = DEFAULT) -> Tuple[str, ...]:
+        resolved = cls._resolve_codec(codec)
+        candidates = [resolved]
+        for fallback in cls._fallback_codecs:
+            if fallback not in candidates:
+                candidates.append(fallback)
+        return tuple(candidates)
 
     def _process_frame(self, frame: np.ndarray) -> np.ndarray:
         """Process a single frame before writing to the video.
@@ -88,8 +106,25 @@ class Writer():
             except Exception as e:
                 pass
             self.writer = None
-        self.writer = cv2.VideoWriter(
-            self.filename, self.fourcc, self.fps, (width, height))
+        candidates = self._codec_candidates(self.codec)
+        self.writer = None
+        for codec in candidates:
+            fourcc = cv2.VideoWriter_fourcc(*codec)
+            writer = cv2.VideoWriter(
+                self.filename, fourcc, self.fps, (width, height))
+            if writer.isOpened():
+                if codec != candidates[0]:
+                    logging.warning(
+                        "Video codec '%s' unavailable, falling back to '%s'.",
+                        candidates[0],
+                        codec,
+                    )
+                self.writer = writer
+                self.fourcc = fourcc
+                return
+            writer.release()
+        raise RuntimeError(
+            f"Could not open VideoWriter. Tried codecs: {', '.join(candidates)}.")
 
     def write(self, frame: VEC_TYPE) -> None:
         """Write a frame to the video.
@@ -114,6 +149,7 @@ class Writer():
                  ):
         self.numpify_image = ToNumpyImage(output_dtype=np.uint8)
         self.filename = filename
+        self.codec = codec
         self.fourcc = self.get_fourcc(codec)
         self.fps = fps
         self.writer = None

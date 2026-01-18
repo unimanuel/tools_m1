@@ -11,7 +11,7 @@ class EnvConfigMixin():
     env_file: Optional[str] = field(default=DEFAULT)
     """The environment file to load. If None, no environment file will be used. If DEFAULT it will try to load from .env."""
 
-    def prepare(self):
+    def prepare(self, *args, **kwargs):
         from tools.logger.logging import logger
         from dotenv import load_dotenv
         if self.env_file is not None:
@@ -31,5 +31,7 @@ class EnvConfigMixin():
                 else:
                     logger.warning(
                         f"Environment file {env_file} could not be loaded.")
-        super().prepare()
+        super_prepare = getattr(super(), "prepare", None)
+        if callable(super_prepare):
+            super_prepare(*args, **kwargs)
         
